@@ -1,0 +1,6 @@
+export { getProfile, getSocialLinks } from './profile.service'
+export { getFeaturedProjects, getProjectById, getProjects } from './projects.service'
+export { getSkills } from './skills.service'
+export { getEducation } from './education.service'
+export { getExperience } from './experience.service'
+export { isContactDeliveryConfigured, submitContactMessage } from './contact.service'

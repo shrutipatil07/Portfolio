@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Allow both standard Vite names (VITE_*) and Supabase's Vercel/Next.js names (NEXT_PUBLIC_*).
+  envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   build: {
     rolldownOptions: {
       output: {

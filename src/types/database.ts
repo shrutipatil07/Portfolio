@@ -95,9 +95,17 @@ export type MessageRow = {
   email: string
   subject: string
   message: string
+  idempotency_key: string | null
+  notification_status: 'pending' | 'sent' | 'failed' | 'skipped'
+  notification_attempts: number
+  notification_error: string | null
+  resend_email_id: string | null
+  notified_at: string | null
+  sender_ip_hash: string | null
   created_at: string
 }
 
+/** Browser-allowed insert payload only — tracking columns are server-managed. */
 export type MessageInsert = {
   sender_name: string
   email: string

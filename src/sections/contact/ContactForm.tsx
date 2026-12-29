@@ -16,6 +16,7 @@ export function ContactForm() {
     formError,
     isConfigured,
     isSubmitting,
+    notificationStatus,
     submit,
     successMessage,
   } = useContact()
@@ -187,7 +188,11 @@ export function ContactForm() {
 
       {successMessage ? (
         <p
-          className="mt-5 flex gap-2 rounded-button border border-green-200 bg-green-50 px-3.5 py-3 text-sm font-medium text-green-800"
+          className={`mt-5 flex gap-2 rounded-button border px-3.5 py-3 text-sm font-medium ${
+            notificationStatus === 'failed' || notificationStatus === 'pending' || notificationStatus === 'skipped'
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-green-200 bg-green-50 text-green-800'
+          }`}
           role="status"
         >
           <CheckCircle2 aria-hidden="true" className="mt-0.5 shrink-0" size={17} />

@@ -6,9 +6,12 @@ import {
   type ContactFormValues,
 } from '../lib/validations/contact.schema'
 import {
+  createIdempotencyKey,
   isContactDeliveryConfigured,
+  isEmailNotificationEndpointConfigured,
   submitContactMessage,
 } from '../services/contact.service'
+import type { NotificationDeliveryStatus } from '../types/message'
 
 export type ContactErrors = ContactFieldErrors
 
@@ -21,9 +24,13 @@ export function useContact() {
   const [errors, setErrors] = useState<ContactErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [notificationStatus, setNotificationStatus] = useState<NotificationDeliveryStatus | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const isSubmittingRef = useRef(false)
+  // Reuse the same idempotency key across retries of an unchanged draft to prevent duplicates.
+  const idempotencyKeyRef = useRef<string>(createIdempotencyKey())
   const isConfigured = isContactDeliveryConfigured()
+  const hasEmailNotifications = isEmailNotificationEndpointConfigured()
 
   useEffect(() => {
     return () => {
@@ -46,6 +53,7 @@ export function useContact() {
     setErrors({})
     setFormError(null)
     setSuccessMessage(null)
+    setNotificationStatus(null)
 
     const validation = validateContactInput(values)
     if (!validation.success) {
@@ -59,9 +67,13 @@ export function useContact() {
       const result = await submitContactMessage(validation.data, {
         signal: controller.signal,
         honeypot: meta.honeypot,
+        idempotencyKey: idempotencyKeyRef.current,
       })
       if (result.status === 'confirmed') {
         setSuccessMessage(result.message)
+        setNotificationStatus(result.notificationStatus ?? null)
+        // Rotate key only after a confirmed save so the next distinct message is fresh.
+        idempotencyKeyRef.current = createIdempotencyKey()
         return true
       }
 
@@ -91,6 +103,8 @@ export function useContact() {
   }
 
   const clearFieldError = (field: keyof ContactFormValues) => {
+    // User edited the draft, so issue a fresh idempotency key for the revised content.
+    idempotencyKeyRef.current = createIdempotencyKey()
     setErrors((current) => {
       if (!current[field]) return current
       const { [field]: _, ...remaining } = current
@@ -102,8 +116,10 @@ export function useContact() {
     clearFieldError,
     errors,
     formError,
+    hasEmailNotifications,
     isConfigured,
     isSubmitting,
+    notificationStatus,
     submit,
     successMessage,
   }

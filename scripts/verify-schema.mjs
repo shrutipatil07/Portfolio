@@ -16,6 +16,10 @@ const storageSql = fs.readFileSync(
   path.join(migrationsDir, '20261229000003_storage_buckets.sql'),
   'utf8',
 )
+const notificationsSql = fs.readFileSync(
+  path.join(migrationsDir, '20261229000004_message_notifications.sql'),
+  'utf8',
+)
 
 let passed = 0
 let failed = 0
@@ -66,6 +70,7 @@ try {
       ['initial_schema', schemaSql],
       ['rls_policies', rlsSql],
       ['storage_buckets', storageSql],
+      ['message_notifications', notificationsSql],
     ]) {
       checkBalancedParens(sql)
       assert.ok(stripSqlCommentsAndStrings(sql).trim().endsWith(';'), `${label} missing trailing semicolon`)
@@ -73,7 +78,7 @@ try {
   })
 
   await check('no destructive table drops or truncates exist in migrations', () => {
-    const combined = [schemaSql, rlsSql, storageSql].join('\n').toLowerCase()
+    const combined = [schemaSql, rlsSql, storageSql, notificationsSql].join('\n').toLowerCase()
     assert.equal(/\bdrop\s+table\b/.test(combined), false)
     assert.equal(/\btruncate\s+table\b|\btruncate\b/.test(combined), false)
     assert.equal(/\bdelete\s+from\b/.test(combined), false)
@@ -141,9 +146,21 @@ try {
     assert.match(storageSql, /portfolio_media_admin_delete[\s\S]*?public\.is_admin\(\)/i)
   })
 
+  await check('message_notifications migration tracks status, enforces idempotency, and restricts anon insert columns', () => {
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+idempotency_key\s+text/i)
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+notification_status\s+text/i)
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+notification_attempts\s+integer/i)
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+notification_error\s+text/i)
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+resend_email_id\s+text/i)
+    assert.match(notificationsSql, /add\s+column\s+if\s+not\s+exists\s+notified_at\s+timestamptz/i)
+    assert.match(notificationsSql, /create\s+unique\s+index\s+if\s+not\s+exists\s+messages_idempotency_key_idx/i)
+    assert.match(notificationsSql, /revoke\s+insert\s+on\s+table\s+public\.messages\s+from\s+anon,\s*authenticated;/i)
+    assert.match(notificationsSql, /grant\s+insert\s*\(\s*sender_name,\s*email,\s*subject,\s*message\s*\)\s+on\s+table\s+public\.messages\s+to\s+anon,\s*authenticated;/i)
+  })
+
   await check('no privileged keys or secrets appear in migrations or seed template', () => {
     const seedSql = fs.readFileSync(path.resolve('supabase/seed.sql'), 'utf8')
-    const combined = [schemaSql, rlsSql, storageSql, seedSql].join('\n')
+    const combined = [schemaSql, rlsSql, storageSql, notificationsSql, seedSql].join('\n')
     assert.equal(/eyJ[A-Za-z0-9_-]{20,}/.test(combined), false)
     assert.equal(/postgres:\/\//i.test(combined), false)
   })

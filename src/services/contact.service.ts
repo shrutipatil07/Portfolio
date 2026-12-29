@@ -9,13 +9,20 @@ import {
 import { mapContactToInsert } from '../lib/supabase/mappers'
 import { validateContactInput } from '../lib/validations/contact.schema'
 import type { RequestOptions } from '../types/api'
-import type { ContactMessage, ContactSubmissionResult } from '../types/message'
+import type {
+  ContactMessage,
+  ContactSubmissionResult,
+  NotificationDeliveryStatus,
+} from '../types/message'
 import { isSafeEndpointUrl, requestJson } from './api/client'
 
 type ContactApiPayload = {
   ok?: boolean
   received?: boolean
   status?: string
+  duplicate?: boolean
+  messageId?: string
+  notificationStatus?: NotificationDeliveryStatus
   submittedAt?: string
   message?: string
 }
@@ -24,6 +31,8 @@ export type SubmitContactOptions = RequestOptions & {
   endpointOverride?: string
   /** Hidden honeypot field — real visitors always leave this blank. */
   honeypot?: string
+  /** Client-generated idempotency key to prevent duplicate storage/email on retry. */
+  idempotencyKey?: string
 }
 
 const SUBMIT_COOLDOWN_MS = 15_000
@@ -34,18 +43,34 @@ export function resetContactCooldown(): void {
   lastConfirmedSubmitAt = 0
 }
 
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+
+  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
+
 export function isContactDeliveryConfigured(endpointOverride?: string): boolean {
   const endpoint = endpointOverride ?? getPublicEnvConfig().contactEndpoint
   if (endpoint && isSafeEndpointUrl(endpoint)) return true
   return isSupabaseConfigured()
 }
 
+export function isEmailNotificationEndpointConfigured(endpointOverride?: string): boolean {
+  const endpoint = endpointOverride ?? getPublicEnvConfig().contactEndpoint
+  return Boolean(endpoint && isSafeEndpointUrl(endpoint))
+}
+
 /**
  * Validates and submits a contact message to either:
- *   1. An explicit HTTP/Edge Function endpoint (`VITE_CONTACT_ENDPOINT` / override), or
- *   2. Directly into Supabase `public.messages` (INSERT-only under RLS; NO `.select()`).
+ *   1. The trusted Supabase Edge Function (`VITE_CONTACT_ENDPOINT` / override), which
+ *      validates, rate-limits, stores in `public.messages` FIRST, and emails via Resend.
+ *   2. Direct Supabase `public.messages` INSERT (fallback when Edge Function URL is not set;
+ *      no email notification is claimed in this mode).
  *
- * Returns `status: 'confirmed'` ONLY after the backend confirms the insert.
+ * Never trusts or sends a recipient email address from the browser.
+ * Returns `status: 'confirmed'` ONLY after backend storage is confirmed.
  */
 export async function submitContactMessage(
   message: ContactMessage,
@@ -79,7 +104,7 @@ export async function submitContactMessage(
 
   const endpoint = (options.endpointOverride ?? getPublicEnvConfig().contactEndpoint)?.trim()
 
-  // Preferred server-side path when an Edge Function or HTTPS endpoint is configured.
+  // Preferred server-side Edge Function path (stores in DB + sends Resend notification).
   if (endpoint) {
     if (!isSafeEndpointUrl(endpoint)) {
       throw new AppError(
@@ -88,10 +113,16 @@ export async function submitContactMessage(
       )
     }
 
+    const idempotencyKey = options.idempotencyKey?.trim() || createIdempotencyKey()
+
     try {
       const response = await requestJson<ContactApiPayload>(endpoint, {
         method: 'POST',
-        body: validation.data,
+        body: {
+          ...validation.data,
+          website: options.honeypot ?? '',
+          idempotencyKey,
+        },
         signal: options.signal,
       })
 
@@ -111,11 +142,20 @@ export async function submitContactMessage(
       }
 
       const submittedAt = response?.submittedAt ?? new Date().toISOString()
+      const notificationStatus = response?.notificationStatus
       lastConfirmedSubmitAt = Date.now()
+
       return {
         status: 'confirmed',
         submittedAt,
-        message: response?.message ?? 'Thanks — your message has been received.',
+        messageId: response?.messageId,
+        notificationStatus,
+        duplicate: response?.duplicate === true,
+        message:
+          response?.message ??
+          (notificationStatus === 'sent'
+            ? 'Thanks — your message has been saved and an email notification has been sent.'
+            : 'Your message has been saved safely.'),
       }
     } catch (error) {
       throw normalizeError(
@@ -125,7 +165,7 @@ export async function submitContactMessage(
     }
   }
 
-  // Direct Supabase INSERT (requires Phase 3 RLS policy: anon INSERT only, no SELECT).
+  // Fallback direct Supabase INSERT (stores message only; email notification is not triggered).
   if (!isSupabaseConfigured()) {
     throw new AppError(
       'CONFIGURATION_ERROR',
@@ -150,7 +190,9 @@ export async function submitContactMessage(
     return {
       status: 'confirmed',
       submittedAt: new Date().toISOString(),
-      message: 'Thanks — your message has been sent and saved.',
+      notificationStatus: 'skipped',
+      message:
+        'Your message has been saved safely. Email notifications are not enabled on this deployment yet, so I will review it in my dashboard.',
     }
   } catch (error) {
     throw normalizeError(

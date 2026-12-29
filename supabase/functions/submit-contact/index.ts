@@ -1,118 +1,181 @@
-// Optional Supabase Edge Function for server-side contact validation, spam filtering,
-// and IP rate limiting before inserting into `public.messages`.
+// Supabase Edge Function: submit-contact
 //
-// Deploy later (after linking your Supabase project) with:
-//   supabase functions deploy submit-contact
+// Flow:
+//   React Contact Form
+//     -> submit-contact Edge Function
+//     -> Validate & spam-check (honeypot + burst & DB IP-hash rate limit + idempotency key)
+//     -> Store message in public.messages FIRST (status = 'pending')
+//     -> Send email notification via Resend to CONTACT_NOTIFICATION_EMAIL
+//     -> Update notification tracking columns ('sent' or 'failed' with sanitized error)
+//     -> Return honest status to visitor (never loses stored message if email fails)
 //
-// Then set VITE_CONTACT_ENDPOINT=https://<project-ref>.supabase.co/functions/v1/submit-contact
-// (Note: Deno runtime types are not included in Vite's tsconfig; deploy via Supabase CLI.)
+// Required server-side secrets (set via Supabase CLI or Dashboard — NEVER in frontend/Git):
+//   supabase secrets set CONTACT_NOTIFICATION_EMAIL=<your-gmail-address>
+//   supabase secrets set RESEND_API_KEY=<your-resend-api-key>
+//   supabase secrets set VERIFIED_SENDER_EMAIL=<verified-sender-address>
+//   supabase secrets set ALLOWED_ORIGIN=https://<your-vercel-domain>
+//
+// Deploy later (after approval):
+//   supabase functions deploy submit-contact --no-verify-jwt
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import {
+  createContactRequestHandler,
+  sanitizeErrorMessage,
+  type EmailPayload,
+  type EmailSendResult,
+  type MessageStore,
+  type StoredMessageRecord,
+} from './handler.ts'
 
-const allowedOrigin = Deno.env.get('ALLOWED_ORIGIN') ?? '*'
-const corsHeaders = {
-  'Access-Control-Allow-Origin': allowedOrigin,
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+async function sha256Hex(value: string): Promise<string | null> {
+  const data = new TextEncoder().encode(value)
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
 }
 
-const rateLimitWindowMs = 60_000
-const maxRequestsPerWindow = 5
-const ipBuckets = new Map<string, number[]>()
+function createResendSender(apiKey: string | undefined) {
+  return async (payload: EmailPayload): Promise<EmailSendResult> => {
+    if (!apiKey) {
+      return { ok: false, error: 'RESEND_API_KEY is not configured.' }
+    }
 
-function isRateLimited(ip: string): boolean {
-  const now = Date.now()
-  const recent = (ipBuckets.get(ip) ?? []).filter((timestamp) => now - timestamp < rateLimitWindowMs)
-  if (recent.length >= maxRequestsPerWindow) return true
-  recent.push(now)
-  ipBuckets.set(ip, recent)
-  return false
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': payload.idempotencyKey,
+      },
+      body: JSON.stringify({
+        from: payload.from,
+        to: [payload.to],
+        reply_to: payload.replyTo,
+        subject: payload.subject,
+        html: payload.html,
+        text: payload.text,
+      }),
+    })
+
+    const rawText = await response.text()
+    let parsed: { id?: string; message?: string; name?: string } | null = null
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as { id?: string; message?: string; name?: string }) : null
+    } catch {
+      parsed = null
+    }
+
+    if (!response.ok) {
+      const detail = parsed?.message || parsed?.name || `Resend returned HTTP ${response.status}`
+      return { ok: false, error: sanitizeErrorMessage(detail) }
+    }
+
+    return { ok: true, emailId: parsed?.id ?? null }
+  }
 }
 
-function jsonResponse(body: Record<string, unknown>, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-  })
-}
-
-Deno.serve(async (request: Request) => {
-  if (request.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ ok: false, message: 'Method not allowed.' }, 405)
-  }
-
-  const clientIp =
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-  if (isRateLimited(clientIp)) {
-    return jsonResponse(
-      { ok: false, message: 'Too many messages sent. Please wait a minute and try again.' },
-      429,
-    )
-  }
-
-  let payload: Record<string, unknown>
-  try {
-    payload = (await request.json()) as Record<string, unknown>
-  } catch {
-    return jsonResponse({ ok: false, message: 'Invalid request payload.' }, 400)
-  }
-
-  // Optional honeypot check
-  if (typeof payload.website === 'string' && payload.website.trim().length > 0) {
-    return jsonResponse({ ok: false, message: 'Invalid submission.' }, 400)
-  }
-
-  const name = typeof payload.name === 'string' ? payload.name.trim() : ''
-  const email = typeof payload.email === 'string' ? payload.email.trim() : ''
-  const subject = typeof payload.subject === 'string' ? payload.subject.trim() : ''
-  const message = typeof payload.message === 'string' ? payload.message.trim() : ''
-
-  const emailValid = email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
-  if (
-    name.length < 2 || name.length > 80 ||
-    !emailValid ||
-    subject.length < 3 || subject.length > 120 ||
-    message.length < 20 || message.length > 2000
-  ) {
-    return jsonResponse(
-      { ok: false, message: 'Please check your input lengths and email format.' },
-      422,
-    )
-  }
-
-  // Server-side Edge Function uses runtime env vars injected by Supabase (never exposed to browser).
+function createSupabaseMessageStore(): MessageStore {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
-  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return jsonResponse({ ok: false, message: 'Server configuration is incomplete.' }, 500)
+  // Server-side runtime secret automatically injected by Supabase Edge Functions.
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is unavailable in Edge Function runtime.')
   }
 
-  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  const { error } = await supabase.from('messages').insert({
-    sender_name: name,
-    email,
-    subject,
-    message,
-  })
+  const selectColumns =
+    'id, sender_name, email, subject, message, created_at, notification_status, notification_attempts'
 
-  if (error) {
-    return jsonResponse(
-      { ok: false, message: 'Could not save your message right now. Please try again later.' },
-      500,
-    )
+  return {
+    async findByIdempotencyKey(key: string): Promise<StoredMessageRecord | null> {
+      const { data, error } = await supabase
+        .from('messages')
+        .select(selectColumns)
+        .eq('idempotency_key', key)
+        .maybeSingle()
+
+      if (error) throw new Error(error.message)
+      return (data as StoredMessageRecord | null) ?? null
+    },
+
+    async countRecentByIpHash(ipHash: string, sinceIso: string): Promise<number> {
+      const { count, error } = await supabase
+        .from('messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('sender_ip_hash', ipHash)
+        .gte('created_at', sinceIso)
+
+      if (error) throw new Error(error.message)
+      return count ?? 0
+    },
+
+    async insertMessage(record) {
+      const { data, error } = await supabase
+        .from('messages')
+        .insert({
+          sender_name: record.sender_name,
+          email: record.email,
+          subject: record.subject,
+          message: record.message,
+          idempotency_key: record.idempotency_key,
+          sender_ip_hash: record.sender_ip_hash,
+          notification_status: 'pending',
+          notification_attempts: 0,
+        })
+        .select(selectColumns)
+        .single()
+
+      if (error) {
+        if (error.code === '23505') {
+          return { ok: false, conflict: true }
+        }
+        return { ok: false, conflict: false, error: sanitizeErrorMessage(error.message) }
+      }
+
+      return { ok: true, record: data as StoredMessageRecord }
+    },
+
+    async markNotificationSent(id, attempts, emailId, notifiedAtIso) {
+      await supabase
+        .from('messages')
+        .update({
+          notification_status: 'sent',
+          notification_attempts: attempts,
+          resend_email_id: emailId,
+          notified_at: notifiedAtIso,
+          notification_error: null,
+        })
+        .eq('id', id)
+    },
+
+    async markNotificationFailed(id, attempts, sanitizedError) {
+      await supabase
+        .from('messages')
+        .update({
+          notification_status: 'failed',
+          notification_attempts: attempts,
+          notification_error: sanitizeErrorMessage(sanitizedError),
+        })
+        .eq('id', id)
+    },
   }
+}
 
-  return jsonResponse({
-    ok: true,
-    status: 'confirmed',
-    submittedAt: new Date().toISOString(),
-    message: 'Thanks — your message has been sent and saved.',
-  })
+const handler = createContactRequestHandler({
+  store: createSupabaseMessageStore(),
+  sendEmail: createResendSender(Deno.env.get('RESEND_API_KEY')),
+  hashIp: sha256Hex,
+  config: {
+    notificationEmail: Deno.env.get('CONTACT_NOTIFICATION_EMAIL'),
+    senderEmail: Deno.env.get('VERIFIED_SENDER_EMAIL'),
+    allowedOrigin: Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  },
 })
+
+Deno.serve(handler)

@@ -44,6 +44,7 @@ try {
   const educationService = await server.ssrLoadModule('/src/services/education.service.ts')
   const experienceService = await server.ssrLoadModule('/src/services/experience.service.ts')
   const contactService = await server.ssrLoadModule('/src/services/contact.service.ts')
+  const contactHandlerMod = await server.ssrLoadModule('/supabase/functions/submit-contact/handler.ts')
 
   const validMessage = {
     name: '  Aarav Mehta  ',
@@ -408,6 +409,267 @@ try {
       restore()
       contactService.resetContactCooldown()
     }
+  })
+
+  // --- Edge Function handler tests (storage-first, Resend, idempotency, rate limiting, security) ---
+  function createInMemoryStore() {
+    const rows = []
+    let nextId = 1
+    return {
+      rows,
+      async findByIdempotencyKey(key) {
+        return rows.find((r) => r.idempotency_key === key) ?? null
+      },
+      async countRecentByIpHash(ipHash, sinceIso) {
+        return rows.filter((r) => r.sender_ip_hash === ipHash && r.created_at >= sinceIso).length
+      },
+      async insertMessage(record) {
+        if (record.idempotency_key && rows.some((r) => r.idempotency_key === record.idempotency_key)) {
+          return { ok: false, conflict: true }
+        }
+        const stored = {
+          id: `msg-${nextId++}`,
+          sender_name: record.sender_name,
+          email: record.email,
+          subject: record.subject,
+          message: record.message,
+          idempotency_key: record.idempotency_key,
+          sender_ip_hash: record.sender_ip_hash,
+          created_at: new Date().toISOString(),
+          notification_status: 'pending',
+          notification_attempts: 0,
+          notification_error: null,
+          resend_email_id: null,
+          notified_at: null,
+        }
+        rows.push(stored)
+        return { ok: true, record: { ...stored } }
+      },
+      async markNotificationSent(id, attempts, emailId, notifiedAtIso) {
+        const row = rows.find((r) => r.id === id)
+        if (row) {
+          row.notification_status = 'sent'
+          row.notification_attempts = attempts
+          row.resend_email_id = emailId
+          row.notified_at = notifiedAtIso
+          row.notification_error = null
+        }
+      },
+      async markNotificationFailed(id, attempts, sanitizedError) {
+        const row = rows.find((r) => r.id === id)
+        if (row) {
+          row.notification_status = 'failed'
+          row.notification_attempts = attempts
+          row.notification_error = sanitizedError
+        }
+      },
+    }
+  }
+
+  function makePostRequest(body, headers = {}) {
+    return new Request('https://project.supabase.co/functions/v1/submit-contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.10', ...headers },
+      body: JSON.stringify(body),
+    })
+  }
+
+  await runTest('Edge Function stores message first, ignores spoofed recipient, escapes HTML, and marks sent', async () => {
+    const store = createInMemoryStore()
+    const sentEmails = []
+    const events = []
+    const origInsert = store.insertMessage.bind(store)
+    store.insertMessage = async (rec) => {
+      events.push('store')
+      return origInsert(rec)
+    }
+
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async (ip) => `hash-${ip}`,
+      sendEmail: async (payload) => {
+        events.push('email')
+        sentEmails.push(payload)
+        return { ok: true, emailId: 're_email_123' }
+      },
+      config: {
+        notificationEmail: 'owner@example.com',
+        senderEmail: 'Portfolio <noreply@verified.example.com>',
+        allowedOrigin: 'https://portfolio.example.com',
+      },
+    })
+
+    const res = await handler(
+      makePostRequest(
+        {
+          name: 'Visitor <script>alert(1)</script>',
+          email: 'visitor@example.com',
+          subject: 'Hello\r\nBcc: evil@attacker.com',
+          message: 'Testing full end-to-end contact notification storage and escaping behavior.',
+          to: 'attacker@evil.com',
+          recipient: 'attacker@evil.com',
+          idempotencyKey: 'key-valid-123456',
+        },
+        { origin: 'https://portfolio.example.com' },
+      ),
+    )
+
+    const body = await res.json()
+    assert.equal(res.status, 201)
+    assert.equal(res.headers.get('access-control-allow-origin'), 'https://portfolio.example.com')
+    assert.deepEqual(events, ['store', 'email'])
+    assert.equal(body.ok, true)
+    assert.equal(body.notificationStatus, 'sent')
+    assert.equal(sentEmails.length, 1)
+    assert.equal(sentEmails[0].to, 'owner@example.com')
+    assert.equal(sentEmails[0].replyTo, 'visitor@example.com')
+    assert.equal(sentEmails[0].subject.includes('\r'), false)
+    assert.equal(sentEmails[0].subject.includes('\n'), false)
+    assert.equal(sentEmails[0].html.includes('<script>'), false)
+    assert.ok(sentEmails[0].html.includes('&lt;script&gt;'))
+    assert.ok(sentEmails[0].text.includes(store.rows[0].created_at))
+    assert.equal(sentEmails[0].idempotencyKey, 'contact-msg-msg-1')
+    assert.equal(store.rows[0].notification_status, 'sent')
+    assert.equal(store.rows[0].resend_email_id, 're_email_123')
+  })
+
+  await runTest('Edge Function rejects invalid payloads and honeypot bots without storing or emailing', async () => {
+    const store = createInMemoryStore()
+    let emailCalled = false
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async () => 'h',
+      sendEmail: async () => {
+        emailCalled = true
+        return { ok: true, emailId: 'x' }
+      },
+      config: { notificationEmail: 'owner@example.com', senderEmail: 'noreply@example.com' },
+    })
+
+    const badRes = await handler(makePostRequest({ name: 'A', email: 'nope', subject: 'Hi', message: 'short' }))
+    assert.equal(badRes.status, 422)
+
+    const botRes = await handler(
+      makePostRequest({ ...validMessage, website: 'https://spam.invalid' }),
+    )
+    assert.equal(botRes.status, 400)
+
+    assert.equal(store.rows.length, 0)
+    assert.equal(emailCalled, false)
+  })
+
+  await runTest('Edge Function keeps stored message when Resend fails and redacts API keys', async () => {
+    const store = createInMemoryStore()
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async () => 'hash-ip',
+      sendEmail: async () => ({
+        ok: false,
+        error: 'Unauthorized key re_live_1234567890abcdef rejected by provider',
+      }),
+      config: { notificationEmail: 'owner@example.com', senderEmail: 'noreply@example.com' },
+    })
+
+    const res = await handler(
+      makePostRequest({ ...validMessage, idempotencyKey: 'key-retry-abcdef' }),
+    )
+    const body = await res.json()
+    assert.equal(res.status, 201)
+    assert.equal(body.ok, true)
+    assert.equal(body.status, 'confirmed')
+    assert.equal(body.notificationStatus, 'failed')
+    assert.match(body.message, /saved safely/i)
+    assert.equal(store.rows.length, 1)
+    assert.equal(store.rows[0].notification_status, 'failed')
+    assert.equal(store.rows[0].notification_attempts, 1)
+    assert.equal(store.rows[0].notification_error.includes('re_live_'), false)
+    assert.equal(body.message.includes('re_live_'), false)
+  })
+
+  await runTest('Edge Function deduplicates sent retries and retries failed notifications without duplicate rows', async () => {
+    const store = createInMemoryStore()
+    let sendCount = 0
+    let shouldFail = true
+
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async () => 'hash-ip',
+      sendEmail: async () => {
+        sendCount += 1
+        if (shouldFail) return { ok: false, error: 'Temporary 503' }
+        return { ok: true, emailId: 're_ok_2' }
+      },
+      config: { notificationEmail: 'owner@example.com', senderEmail: 'noreply@example.com' },
+    })
+
+    const payload = { ...validMessage, idempotencyKey: 'key-idem-987654' }
+
+    // 1st attempt: stored, email fails
+    const r1 = await handler(makePostRequest(payload))
+    assert.equal((await r1.json()).notificationStatus, 'failed')
+    assert.equal(store.rows.length, 1)
+    assert.equal(sendCount, 1)
+
+    // 2nd attempt (retry): NO duplicate row, retries email and succeeds
+    shouldFail = false
+    const r2 = await handler(makePostRequest(payload))
+    const b2 = await r2.json()
+    assert.equal(r2.status, 200)
+    assert.equal(b2.duplicate, true)
+    assert.equal(b2.notificationStatus, 'sent')
+    assert.equal(store.rows.length, 1)
+    assert.equal(sendCount, 2)
+    assert.equal(store.rows[0].notification_attempts, 2)
+
+    // 3rd attempt (duplicate after sent): NO duplicate row, NO duplicate email
+    const r3 = await handler(makePostRequest(payload))
+    const b3 = await r3.json()
+    assert.equal(r3.status, 200)
+    assert.equal(b3.duplicate, true)
+    assert.equal(b3.notificationStatus, 'sent')
+    assert.equal(store.rows.length, 1)
+    assert.equal(sendCount, 2)
+  })
+
+  await runTest('Edge Function enforces persistent DB IP-hash rate limit', async () => {
+    const store = createInMemoryStore()
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async () => 'hash-same-ip',
+      sendEmail: async () => ({ ok: true, emailId: 'ok' }),
+      config: {
+        notificationEmail: 'owner@example.com',
+        senderEmail: 'noreply@example.com',
+        rateLimitMaxPerWindow: 2,
+        burstMaxPerWindow: 10,
+      },
+    })
+
+    const r1 = await handler(makePostRequest({ ...validMessage, idempotencyKey: 'key-rate-000001' }))
+    const r2 = await handler(makePostRequest({ ...validMessage, idempotencyKey: 'key-rate-000002' }))
+    const r3 = await handler(makePostRequest({ ...validMessage, idempotencyKey: 'key-rate-000003' }))
+    assert.equal(r1.status, 201)
+    assert.equal(r2.status, 201)
+    assert.equal(r3.status, 429)
+    assert.equal(store.rows.length, 2)
+  })
+
+  await runTest('Edge Function stores message safely even if email secrets are missing', async () => {
+    const store = createInMemoryStore()
+    const handler = contactHandlerMod.createContactRequestHandler({
+      store,
+      hashIp: async () => 'h',
+      sendEmail: async () => ({ ok: true, emailId: 'unused' }),
+      config: { notificationEmail: undefined, senderEmail: undefined },
+    })
+
+    const res = await handler(makePostRequest(validMessage))
+    const body = await res.json()
+    assert.equal(res.status, 201)
+    assert.equal(body.status, 'confirmed')
+    assert.equal(body.notificationStatus, 'failed')
+    assert.equal(store.rows.length, 1)
+    assert.equal(store.rows[0].notification_status, 'failed')
   })
 } finally {
   await server.close()

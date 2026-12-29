@@ -1,199 +1,107 @@
 # Personal Portfolio Website
 
-A warm-minimal personal portfolio built with **React, TypeScript, Vite, Tailwind CSS, React Router, Lucide React, Motion, and Zod**, prepared for **Supabase PostgreSQL**, **Supabase Storage**, and **Vercel** deployment.
+A warm-minimal, responsive personal portfolio built as a full-stack project with **React, TypeScript, Vite, Tailwind CSS, React Router, Lucide React, Motion, Zod, and Supabase (PostgreSQL + Storage)**, ready for **Vercel** deployment.
+
+## Technology Stack
+
+- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7
+- **UI & Motion:** Lucide React, Motion (`LazyMotion` + `prefers-reduced-motion`)
+- **Validation & Safety:** Zod 4 (client + mirrored PostgreSQL CHECK constraints), centralized `AppError` handling
+- **Backend / Database:** Supabase PostgreSQL, Row Level Security (RLS), Supabase Storage, optional Edge Function (`supabase/functions/submit-contact`)
+- **Hosting & CI:** Git, GitHub, Vercel (`vercel.json` with SPA rewrites and security headers)
+
+## Architecture
+
+```text
+Pages & Sections (lazy-loaded routes)
+        ↓
+Domain Hooks (useProfile, useProjects, useFeaturedProjects, useSkills,
+              useEducation, useExperience, useContact)
+        ↓
+Async & Validation Layer (useAsyncData + AbortController, validateContactInput / Zod)
+        ↓
+Services (profile, projects, skills, education, experience, contact)
+        ↓
+Supabase Client & Mappers (src/lib/supabase/client.ts, mappers.ts, src/types/database.ts)
+        ↓
+Supabase PostgreSQL & Storage (protected by RLS & bucket MIME/size limits)
+```
+
+## Features
+
+- Warm-minimal design system (ivory `#F7F4EE`, beige `#EAE3D8`, charcoal `#302F2B`, taupe `#817B71`, muted brown `#A18B73`)
+- Responsive desktop, tablet, and mobile navigation with active states, keyboard `Escape` support, and skip-to-content link
+- Sections: Home (hero, portrait/bio, featured projects, skills overview, contact CTA), About, Skills, Projects, Education, Experience & Certifications, Resume (desktop iframe + mobile fallback), Contact, and 404 Not Found
+- Loading, error (with retry), and empty states across every database-backed section
+- Validated contact form with honeypot spam guard, repeat-submit cooldown, and explicit confirmation (no fake success)
+- Route-level `React.lazy` code splitting and vendor chunk separation
 
 ## Local Development
 
 ```bash
 npm install
-npm run dev        # Start local Vite dev server
-npm run typecheck  # Run TypeScript checks (app + node configs)
-npm test           # Run service, validation, and error-handling unit tests
-npm run build      # Build production bundle
-node scripts/verify-schema.mjs  # Statically verify SQL migrations, RLS & Storage rules
+npm run dev                  # Start dev server
+npm run typecheck            # TypeScript checks (app + node)
+npm test                     # Automated unit & service tests
+node scripts/verify-schema.mjs # Static SQL, RLS & Storage verifier
+npm run build                # Production build -> dist/
+npm run preview              # Preview production build locally
 ```
 
-Copy `.env.example` to `.env.local` and supply **public** client variables only:
+## Environment Setup
 
-- `VITE_SUPABASE_URL` — your Supabase project URL (`https://<project-ref>.supabase.co`)
-- `VITE_SUPABASE_ANON_KEY` — your Supabase **anon / publishable** key
-- `VITE_CONTACT_ENDPOINT` — optional HTTPS endpoint if not submitting via Supabase
+Copy `.env.example` to `.env.local` and set **public** variables only:
 
-> **Security:** Never place `SUPABASE_SERVICE_ROLE_KEY`, database passwords, or private API secrets in any `VITE_*` variable. Vite bundles all `VITE_*` variables directly into browser JavaScript.
+```env
+VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<your-anon-or-publishable-key>
+# Optional: set after deploying supabase/functions/submit-contact
+VITE_CONTACT_ENDPOINT=
+```
 
----
+> **Security warning:** Never place `SUPABASE_SERVICE_ROLE_KEY`, database passwords, or private secrets in any `VITE_*` variable. Vite bundles all `VITE_*` variables into client-side JavaScript. `.env`, `.env.*`, and `*.local` are ignored by `.gitignore`.
 
-## Database Architecture (Phase 3 — Supabase PostgreSQL)
+## Database & Storage Setup (Supabase)
 
 Version-controlled SQL migrations live in [`supabase/migrations/`](./supabase/migrations):
 
-1. [`20261229000001_initial_schema.sql`](./supabase/migrations/20261229000001_initial_schema.sql) — tables, constraints, triggers, and indexes.
-2. [`20261229000002_rls_policies.sql`](./supabase/migrations/20261229000002_rls_policies.sql) — RLS activation, least-privilege SQL grants, and access policies.
-3. [`20261229000003_storage_buckets.sql`](./supabase/migrations/20261229000003_storage_buckets.sql) — Storage buckets and object policies.
+1. [`20261229000001_initial_schema.sql`](./supabase/migrations/20261229000001_initial_schema.sql) — `site_admins`, `is_admin()`, `set_updated_at()`, `profiles`, `projects`, `skills`, `education`, `experience`, `experience_certifications`, `messages`.
+2. [`20261229000002_rls_policies.sql`](./supabase/migrations/20261229000002_rls_policies.sql) — enables RLS on all 8 tables, revokes unnecessary grants, allows public `SELECT` on portfolio tables, admin-only writes via `public.is_admin()`, and validated `INSERT`-only on `messages` (private `SELECT`/`DELETE` admin-only; no `UPDATE`).
+3. [`20261229000003_storage_buckets.sql`](./supabase/migrations/20261229000003_storage_buckets.sql) — configures public-read / admin-write buckets:
+   - `profile-images` (2 MB, JPEG/PNG/WebP/AVIF)
+   - `project-images` (3 MB, JPEG/PNG/WebP/AVIF)
+   - `resume` (5 MB, PDF)
 
-### Entity Relationship Diagram
+### Applying Migrations & Initial Data
 
-```mermaid
-erDiagram
-  profiles {
-    uuid id PK
-    text name
-    text title
-    text bio
-    text story
-    text profile_image
-    text email
-    text resume_url
-    jsonb social_links
-    text[] interests
-    text[] development_journey
-    text[] objectives
-    boolean is_primary
-    timestamptz created_at
-    timestamptz updated_at
-  }
+1. Create a Supabase project and run the 3 migration files in exact timestamp order in **SQL Editor** (or via `supabase link` + `supabase db push`).
+2. Create your owner user in **Authentication → Users**, copy the UUID, and insert it into `public.site_admins` via the SQL Editor.
+3. Uncomment and replace placeholders in [`supabase/seed.sql`](./supabase/seed.sql) with your verified personal data (no fake data is inserted automatically).
+4. Upload your optimized portrait (`<150 KB` WebP/JPEG recommended), project screenshots, and `resume.pdf` into the 3 Storage buckets and save their URLs/paths in `profiles` and `projects`.
+5. *(Optional)* Deploy the rate-limited contact Edge Function:
+   ```bash
+   supabase functions deploy submit-contact
+   supabase secrets set ALLOWED_ORIGIN=https://<your-vercel-domain>
+   ```
+   Then set `VITE_CONTACT_ENDPOINT` to the deployed function URL.
 
-  projects {
-    uuid id PK
-    text slug UK
-    text title
-    text category
-    text description
-    text[] technologies
-    text image_url
-    text image_alt
-    text github_url
-    text live_url
-    boolean featured
-    integer display_order
-    timestamptz created_at
-    timestamptz updated_at
-  }
+## Deployment (Vercel)
 
-  skills {
-    uuid id PK
-    text name
-    text category
-    integer display_order
-    timestamptz created_at
-    timestamptz updated_at
-  }
+[`vercel.json`](./vercel.json) is preconfigured with `buildCommand: "npm run build"`, `outputDirectory: "dist"`, SPA route rewrites, immutable `/assets/*` caching, and security headers (`X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`).
 
-  education {
-    uuid id PK
-    text institution
-    text degree
-    text field
-    date start_date
-    date end_date
-    text description
-    text[] achievements
-    integer display_order
-    timestamptz created_at
-    timestamptz updated_at
-  }
+1. Push this repository to GitHub (confirm `.env.local` is not tracked).
+2. Import the repository in [Vercel](https://vercel.com).
+3. Add environment variables in Vercel Project Settings (**Production** & **Preview**):
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_CONTACT_ENDPOINT` *(optional)*
+4. Deploy and verify every route (including direct refresh on `/projects`, `/about`, `/resume`), images, PDF preview, contact submission, browser console, and mobile viewport.
+5. In Supabase **Authentication → URL Configuration**, add your production Vercel domain to Site URL / Redirect URLs.
 
-  experience {
-    uuid id PK
-    text organization
-    text role
-    date start_date
-    date end_date
-    text description
-    text[] responsibilities
-    text[] achievements
-    integer display_order
-    timestamptz created_at
-    timestamptz updated_at
-  }
+## Known Limitations
 
-  experience_certifications {
-    uuid id PK
-    uuid experience_id FK
-    text title
-    text url
-    integer display_order
-    timestamptz created_at
-  }
-
-  messages {
-    uuid id PK
-    text sender_name
-    text email
-    text subject
-    text message
-    timestamptz created_at
-  }
-
-  site_admins {
-    uuid user_id PK
-    timestamptz created_at
-  }
-
-  experience ||--o{ experience_certifications : "has"
-```
-
-### Table Purposes & Design Decisions
-
-| Table | Purpose | Key Constraints & Indexes |
-|---|---|---|
-| `site_admins` | Allowlist of Supabase Auth user UUIDs permitted to manage content and read private messages | PK `user_id` referencing `auth.users(id) ON DELETE CASCADE` |
-| `profiles` | Single active owner profile (name, title, bio, story, media URLs, social links, interests, journey, goals) | Partial unique index ensuring one `is_primary = true` row; `social_links` must be a JSON array; URL/email checks |
-| `projects` | Portfolio projects with slug, category, tech stack, images, repo/live URLs, featured flag, ordering | Unique URL-safe `slug`; `https://` URL checks; composite index `(featured desc, display_order asc)` |
-| `skills` | Individual skills grouped by category | Unique `(category, name)`; index `(category, display_order asc)` |
-| `education` | Academic history timeline | Nullable dates for single-year/ongoing entries; `end_date >= start_date` check |
-| `experience` | Roles, internships, or independent project records | `end_date >= start_date` check; ordered by `(display_order asc, start_date desc)` |
-| `experience_certifications` | Normalized child table for certifications/hackathons linked to an experience entry | FK `experience_id` with `ON DELETE CASCADE`; unique `(experience_id, title)` |
-| `messages` | Private contact form submissions | CHECK constraints mirror Zod `CONTACT_FIELD_LIMITS` exactly (`sender_name` 2–80, `email` ≤254 valid format, `subject` 3–120, `message` 20–2000) |
-
-All public content tables include `updated_at` maintained by `public.set_updated_at()`.
-
----
-
-## Row Level Security (RLS)
-
-RLS is enabled on **every** table in `public`, paired with explicit `REVOKE`/`GRANT` statements so privileges and policies enforce least privilege together:
-
-| Table | Public (`anon`) | Authenticated non-admin | Admin (`public.is_admin()`) | Why |
-|---|---|---|---|---|
-| `site_admins` | Denied | Denied | SQL Editor / `service_role` only | Prevents API users from viewing or elevating admin access |
-| `profiles`, `projects`, `skills`, `education`, `experience`, `experience_certifications` | `SELECT` only | `SELECT` only | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Public portfolio content must be readable by visitors while preventing tampering by arbitrary users |
-| `messages` | `INSERT` (validated only) | `INSERT` (validated only) | `SELECT`, `DELETE` (no `UPDATE`) | Visitors can submit contact notes without exposing anyone else's messages; submissions remain immutable |
-
-> **Important for Phase 4:** Because `anon` has no `SELECT` policy on `messages`, inserting via `@supabase/supabase-js` must **not** chain `.select()`. For production spam protection and rate limiting, place a Supabase Edge Function (with CAPTCHA/Turnstile and rate limits) in front of `messages`.
-
----
-
-## Supabase Storage Buckets
-
-Configured in [`20261229000003_storage_buckets.sql`](./supabase/migrations/20261229000003_storage_buckets.sql):
-
-| Bucket | Access | Max File Size | Allowed MIME Types | Write/Delete Access |
-|---|---|---|---|---|
-| `profile-images` | Public read | 2 MB | `image/jpeg`, `image/png`, `image/webp`, `image/avif` | Admin only (`public.is_admin()`) |
-| `project-images` | Public read | 3 MB | `image/jpeg`, `image/png`, `image/webp`, `image/avif` | Admin only (`public.is_admin()`) |
-| `resume` | Public read | 5 MB | `application/pdf` | Admin only (`public.is_admin()`) |
-
-All buckets are public-read because visitors view the portrait, project images, and résumé PDF directly on the site. No unrestricted uploads, overwrites, or deletions are permitted.
-
----
-
-## How to Configure Supabase & Apply Migrations
-
-1. **Create a Supabase project** at [supabase.com](https://supabase.com).
-2. **Apply migrations (choose one):**
-   - **Supabase SQL Editor (no CLI required):** Run the three files in `supabase/migrations/` in exact timestamp order (`000001`, then `000002`, then `000003`).
-   - **Supabase CLI:**
-     ```bash
-     supabase login
-     supabase link --project-ref <your-project-ref>
-     supabase db push
-     ```
-3. **Create your admin Auth account:** Go to **Authentication → Users → Add user** in the Supabase dashboard and copy your user UUID.
-4. **Add initial data safely:** Review [`supabase/seed.sql`](./supabase/seed.sql), replace placeholders with your verified information (including inserting your UUID into `public.site_admins`), and run the uncommented statements in the SQL Editor.
-5. **Upload media:** Upload your compressed portrait (`<150 KB` WebP/JPEG recommended), project screenshots, and `resume.pdf` into the corresponding buckets (`profile-images`, `project-images`, `resume`), then save their public URLs into `profiles` and `projects`.
-6. **Configure local env:** Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to `.env.local` (never commit `.env.local`).
-7. **Verify live RLS policies in Supabase SQL Editor:**
-   - As `anon`, confirm `SELECT` works on `public.projects` and fails/returns empty on `public.messages`.
-   - As `anon`, confirm valid `INSERT` succeeds on `public.messages` and short/invalid `INSERT` fails.
-   - As `anon`, confirm `INSERT`/`UPDATE`/`DELETE` fail on `public.projects`, `public.profiles`, and `storage.objects`.
+- **Live credentials pending:** `.env.local` is not yet populated in this workspace, so live Supabase reads/writes, Storage URL fetches, and Vercel deployment require your Supabase & Vercel accounts.
+- **Unoptimized original portrait:** `public/images/profile/shruti-patil.jpg` is 5.87 MB (3174×3808 px) and should be resized/compressed (`<150 KB` WebP/JPEG) before uploading to Storage.
+- **ESLint not installed:** `eslint.config.js` is currently empty; ESLint setup can be added once TS 7 plugin compatibility is verified.
+- **Empty scaffolding stubs retained:** Unused 0-byte placeholders (`components.json`, `public/favicon.ico`, `src/lib/utils.ts`, empty `src/assets/*` folders) were left untouched pending cleanup approval.
+- **Edge Function rate limiter:** In-memory rate limiting in `submit-contact` resets per cold start; use Upstash Redis / Cloudflare Turnstile for high-traffic production sites.

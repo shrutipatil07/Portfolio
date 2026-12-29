@@ -9,6 +9,7 @@ const initialValues: ContactFormValues = { name: '', email: '', subject: '', mes
 
 export function ContactForm() {
   const [values, setValues] = useState<ContactFormValues>(initialValues)
+  const [honeypot, setHoneypot] = useState('')
   const {
     clearFieldError,
     errors,
@@ -21,8 +22,11 @@ export function ContactForm() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const wasSent = await submit(values)
-    if (wasSent) setValues(initialValues)
+    const wasSent = await submit(values, { honeypot })
+    if (wasSent) {
+      setValues(initialValues)
+      setHoneypot('')
+    }
   }
 
   const updateValue = (field: keyof ContactFormValues, value: string) => {
@@ -43,10 +47,26 @@ export function ContactForm() {
     <Card as="form" className="p-6 sm:p-8" noValidate onSubmit={handleSubmit}>
       {!isConfigured ? (
         <p className="mb-6 rounded-button border border-brown-light/60 bg-beige/55 px-4 py-3 text-xs leading-5 text-charcoal/80">
-          Backend message delivery is not connected yet (planned for Supabase integration). Form
-          validation works locally; submissions will not report false success.
+          Supabase is not configured in <code>.env.local</code> yet. Client-side validation works
+          locally; real message storage requires <code>VITE_SUPABASE_URL</code> and{' '}
+          <code>VITE_SUPABASE_ANON_KEY</code>.
         </p>
       ) : null}
+
+      {/* Hidden honeypot field for automated spam filtering */}
+      <div aria-hidden="true" className="sr-only">
+        <label htmlFor="website">Website</label>
+        <input
+          autoComplete="off"
+          id="website"
+          name="website"
+          onChange={(event) => setHoneypot(event.target.value)}
+          tabIndex={-1}
+          type="text"
+          value={honeypot}
+        />
+      </div>
+
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="grid gap-2">
           <label className="text-sm font-semibold text-charcoal" htmlFor="name">
@@ -149,10 +169,7 @@ export function ContactForm() {
               Minimum 20 characters, up to 2,000.
             </span>
           )}
-          <span
-            className="shrink-0 text-taupe"
-            id={errors.message ? 'message-limit' : undefined}
-          >
+          <span className="shrink-0 text-taupe" id={errors.message ? 'message-limit' : undefined}>
             {trimmedMessageLength}/2000
           </span>
         </div>

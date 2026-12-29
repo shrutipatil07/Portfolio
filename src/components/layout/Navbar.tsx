@@ -2,7 +2,6 @@ import { Menu, X } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { aboutProfile } from '../../data/profile'
 import { Button } from '../common/Button'
 import { Container } from '../common/Container'
 
@@ -20,7 +19,7 @@ type NavbarProps = {
   name?: string
 }
 
-export function Navbar({ name = aboutProfile.name }: NavbarProps) {
+export function Navbar({ name = 'Portfolio' }: NavbarProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { pathname } = useLocation()
   const initial = name.charAt(0).toUpperCase()

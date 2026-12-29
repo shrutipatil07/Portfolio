@@ -10,8 +10,9 @@ export type Profile = {
   role: string
   introduction: string
   story: string
-  profileImage: string
-  resumeUrl: string
+  profileImage: string | null
+  email?: string | null
+  resumeUrl: string | null
   interests: readonly string[]
   developmentJourney: readonly string[]
   objectives: readonly string[]

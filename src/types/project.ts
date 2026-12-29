@@ -3,10 +3,10 @@ export type Project = {
   title: string
   category: string
   description: string
-  image: string
+  image: string | null
   imageAlt: string
   technologies: readonly string[]
-  githubUrl: string
+  githubUrl?: string
   liveUrl?: string
   featured?: boolean
 }

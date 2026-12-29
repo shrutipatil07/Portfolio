@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
-import { aboutProfile } from '../data/profile'
 
-export function useDocumentTitle(title?: string) {
+export function useDocumentTitle(title?: string, siteName = 'Portfolio') {
   useEffect(() => {
-    document.title = title ? `${title} · ${aboutProfile.name}` : `${aboutProfile.name} — Portfolio`
-  }, [title])
+    document.title = title ? `${title} · ${siteName}` : siteName
+  }, [title, siteName])
 }

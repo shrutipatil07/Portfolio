@@ -12,12 +12,17 @@ import {
 
 export type ContactErrors = ContactFieldErrors
 
+export type ContactSubmitMeta = {
+  honeypot?: string
+}
+
 export function useContact() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errors, setErrors] = useState<ContactErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const isSubmittingRef = useRef(false)
   const isConfigured = isContactDeliveryConfigured()
 
   useEffect(() => {
@@ -26,7 +31,13 @@ export function useContact() {
     }
   }, [])
 
-  const submit = async (values: ContactFormValues): Promise<boolean> => {
+  const submit = async (
+    values: ContactFormValues,
+    meta: ContactSubmitMeta = {},
+  ): Promise<boolean> => {
+    if (isSubmittingRef.current) return false
+    isSubmittingRef.current = true
+
     abortControllerRef.current?.abort()
     const controller = new AbortController()
     abortControllerRef.current = controller
@@ -40,11 +51,15 @@ export function useContact() {
     if (!validation.success) {
       setErrors(validation.fieldErrors)
       setIsSubmitting(false)
+      isSubmittingRef.current = false
       return false
     }
 
     try {
-      const result = await submitContactMessage(validation.data, { signal: controller.signal })
+      const result = await submitContactMessage(validation.data, {
+        signal: controller.signal,
+        honeypot: meta.honeypot,
+      })
       if (result.status === 'confirmed') {
         setSuccessMessage(result.message)
         return true
@@ -70,6 +85,7 @@ export function useContact() {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null
       }
+      isSubmittingRef.current = false
       setIsSubmitting(false)
     }
   }

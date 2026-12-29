@@ -1,5 +1,5 @@
 import { Code2, ExternalLink } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Card } from '../../components/ui/Card'
 import type { Project } from '../../types/project'
@@ -12,6 +12,10 @@ type ProjectCardProps = {
 export function ProjectCard({ project, featured = false }: ProjectCardProps) {
   const [imageFailed, setImageFailed] = useState(false)
   const hasLiveDemo = Boolean(project.liveUrl && project.liveUrl !== project.githubUrl)
+
+  useEffect(() => {
+    setImageFailed(false)
+  }, [project.image])
 
   return (
     <Card
@@ -26,7 +30,7 @@ export function ProjectCard({ project, featured = false }: ProjectCardProps) {
           featured ? 'min-h-72 sm:min-h-80 lg:min-h-full' : 'aspect-[4/3]'
         }`}
       >
-        {!imageFailed ? (
+        {project.image && !imageFailed ? (
           <img
             alt={project.imageAlt}
             className="size-full object-cover transition-transform duration-700 ease-[var(--ease-gentle)] group-hover:scale-[1.045]"
@@ -78,26 +82,30 @@ export function ProjectCard({ project, featured = false }: ProjectCardProps) {
           </ul>
         </div>
 
-        <div className="mt-7 flex flex-wrap gap-2.5">
-          <a
-            className="button button-secondary !min-h-10 !px-3.5"
-            href={project.githubUrl}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <Code2 aria-hidden="true" size={16} /> GitHub
-          </a>
-          {hasLiveDemo ? (
-            <a
-              className="button button-primary !min-h-10 !px-3.5"
-              href={project.liveUrl}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Live demo <ExternalLink aria-hidden="true" size={15} />
-            </a>
-          ) : null}
-        </div>
+        {project.githubUrl || hasLiveDemo ? (
+          <div className="mt-7 flex flex-wrap gap-2.5">
+            {project.githubUrl ? (
+              <a
+                className="button button-secondary !min-h-10 !px-3.5"
+                href={project.githubUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <Code2 aria-hidden="true" size={16} /> GitHub
+              </a>
+            ) : null}
+            {hasLiveDemo ? (
+              <a
+                className="button button-primary !min-h-10 !px-3.5"
+                href={project.liveUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Live demo <ExternalLink aria-hidden="true" size={15} />
+              </a>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </Card>
   )

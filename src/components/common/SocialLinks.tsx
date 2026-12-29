@@ -1,6 +1,5 @@
 import { ArrowUpRight, BriefcaseBusiness, Code2, Mail } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { aboutProfile } from '../../data/profile'
 import type { SocialLink } from '../../types/profile'
 
 const platformIcons: Record<SocialLink['platform'], LucideIcon> = {
@@ -10,14 +9,19 @@ const platformIcons: Record<SocialLink['platform'], LucideIcon> = {
 }
 
 type SocialLinksProps = {
+  links?: readonly SocialLink[]
   className?: string
   variant?: 'button' | 'inline'
 }
 
-export function SocialLinks({ className = '', variant = 'button' }: SocialLinksProps) {
+export function SocialLinks({ links = [], className = '', variant = 'button' }: SocialLinksProps) {
+  if (!links.length) return null
+
   return (
-    <div className={`flex flex-wrap ${variant === 'button' ? 'gap-2.5' : 'gap-x-5 gap-y-3'} ${className}`.trim()}>
-      {aboutProfile.socialLinks.map(({ label, href, platform }) => {
+    <div
+      className={`flex flex-wrap ${variant === 'button' ? 'gap-2.5' : 'gap-x-5 gap-y-3'} ${className}`.trim()}
+    >
+      {links.map(({ label, href, platform }) => {
         const Icon = platformIcons[platform]
         const isExternal = href.startsWith('http')
 
@@ -53,7 +57,7 @@ export function SocialLinks({ className = '', variant = 'button' }: SocialLinksP
           >
             <Icon aria-hidden="true" size={16} />
             {label}
-            {isExternal ? <ArrowUpRight aria-hidden="true" size={14} className="text-taupe" /> : null}
+            {isExternal ? <ArrowUpRight aria-hidden="true" className="text-taupe" size={14} /> : null}
           </a>
         )
       })}

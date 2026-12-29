@@ -1,15 +1,20 @@
 import { ArrowUpRight } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 type IntroductionProps = {
   name?: string
   imageSrc?: string
+  story?: string
 }
 
-export function Introduction({ name = 'Your Name', imageSrc }: IntroductionProps) {
+export function Introduction({ name = 'Portfolio', imageSrc, story }: IntroductionProps) {
   const initial = name.charAt(0).toUpperCase()
   const [showPhoto, setShowPhoto] = useState(Boolean(imageSrc))
+
+  useEffect(() => {
+    setShowPhoto(Boolean(imageSrc))
+  }, [imageSrc])
 
   return (
     <section className="pb-16 pt-8 sm:pb-20 sm:pt-12" id="introduction">
@@ -44,12 +49,8 @@ export function Introduction({ name = 'Your Name', imageSrc }: IntroductionProps
           </h2>
           <div className="mt-6 max-w-xl space-y-4 text-base leading-7 text-charcoal/75">
             <p>
-              I am a Computer Engineering student with a strong interest in software engineering,
-              database systems, and web applications.
-            </p>
-            <p>
-              Through academic and independent projects, I am developing practical skills in Java,
-              SQL, React, and full-stack application development.
+              {story ||
+                'Your extended profile story from Supabase will appear here once configured.'}
             </p>
           </div>
           <Link

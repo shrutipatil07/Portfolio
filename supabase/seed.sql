@@ -1,0 +1,120 @@
+-- supabase/seed.sql
+-- SAFE SEED TEMPLATE (no invented personal data is inserted automatically).
+-- Replace the placeholder values below with your verified information and
+-- uncomment only the sections you want to execute in the Supabase SQL Editor.
+
+-- ---------------------------------------------------------------------------
+-- 1. Register your own Supabase Auth user as site admin
+--    Create your account under Authentication > Users, copy its UUID, and run:
+-- ---------------------------------------------------------------------------
+-- insert into public.site_admins (user_id)
+-- values ('<YOUR-AUTH-USER-UUID>')
+-- on conflict (user_id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 2. Primary profile (single active row enforced by profiles_single_primary_idx)
+-- ---------------------------------------------------------------------------
+-- insert into public.profiles (
+--   name,
+--   title,
+--   bio,
+--   story,
+--   profile_image,
+--   email,
+--   resume_url,
+--   social_links,
+--   interests,
+--   development_journey,
+--   objectives,
+--   is_primary
+-- )
+-- values (
+--   '<Full Name>',
+--   '<Role / Title>',
+--   '<Short professional biography>',
+--   '<Extended About page story>',
+--   '<https://<project-ref>.supabase.co/storage/v1/object/public/profile-images/portrait.webp>',
+--   null, -- set only if you want your email publicly readable
+--   '<https://<project-ref>.supabase.co/storage/v1/object/public/resume/resume.pdf>',
+--   '[{"label":"GitHub","href":"https://github.com/<username>","platform":"github"}]'::jsonb,
+--   array['<Interest 1>', '<Interest 2>'],
+--   array['<Milestone 1>', '<Milestone 2>'],
+--   array['<Goal 1>', '<Goal 2>'],
+--   true
+-- );
+
+-- ---------------------------------------------------------------------------
+-- 3. Projects
+-- ---------------------------------------------------------------------------
+-- insert into public.projects (
+--   slug, title, category, description, technologies,
+--   image_url, image_alt, github_url, live_url, featured, display_order
+-- )
+-- values (
+--   '<project-slug>',
+--   '<Project Title>',
+--   '<Category · Year>',
+--   '<Concise project description>',
+--   array['<Tech 1>', '<Tech 2>'],
+--   '<https://<project-ref>.supabase.co/storage/v1/object/public/project-images/example.webp>',
+--   '<Accessible image alt text>',
+--   'https://github.com/<username>/<repo>',
+--   null, -- only set when a real deployed URL exists
+--   true,
+--   1
+-- )
+-- on conflict (slug) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 4. Skills
+-- ---------------------------------------------------------------------------
+-- insert into public.skills (name, category, display_order)
+-- values
+--   ('<Skill Name>', 'Programming', 1),
+--   ('<Skill Name>', 'Frontend', 1),
+--   ('<Skill Name>', 'Backend', 1),
+--   ('<Skill Name>', 'Database', 1),
+--   ('<Skill Name>', 'Tools', 1),
+--   ('<Skill Name>', 'CS Fundamentals', 1)
+-- on conflict (category, name) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 5. Education
+-- ---------------------------------------------------------------------------
+-- insert into public.education (
+--   institution, degree, field, start_date, end_date, description, achievements, display_order
+-- )
+-- values (
+--   '<Institution Name>',
+--   '<Degree>',
+--   '<Field of Study>',
+--   '2023-07-01',
+--   '2027-06-30',
+--   '<Summary>',
+--   array['<Achievement 1>'],
+--   1
+-- );
+
+-- ---------------------------------------------------------------------------
+-- 6. Experience & Certifications
+-- ---------------------------------------------------------------------------
+-- with inserted_experience as (
+--   insert into public.experience (
+--     organization, role, start_date, end_date, description,
+--     responsibilities, achievements, display_order
+--   )
+--   values (
+--     '<Organization>',
+--     '<Role>',
+--     '2023-01-01',
+--     null,
+--     '<Summary>',
+--     array['<Responsibility 1>'],
+--     array[]::text[],
+--     1
+--   )
+--   returning id
+-- )
+-- insert into public.experience_certifications (experience_id, title, url, display_order)
+-- select id, '<Certification Title>', 'https://<certificate-url>', 1
+-- from inserted_experience;

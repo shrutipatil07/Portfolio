@@ -2,7 +2,12 @@ import { ArrowDown, ArrowUpRight } from 'lucide-react'
 import { m } from 'motion/react'
 import { Link } from 'react-router-dom'
 
-export function Hero() {
+type HeroProps = {
+  role?: string
+  introduction?: string
+}
+
+export function Hero({ role, introduction }: HeroProps) {
   return (
     <section className="relative overflow-hidden pb-12 pt-14 sm:pb-16 sm:pt-20 lg:pb-20 lg:pt-24">
       <div
@@ -15,14 +20,14 @@ export function Hero() {
           initial={{ opacity: 0, y: 18 }}
           transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
         >
-          <p className="eyebrow mb-5">Computer Engineering Undergraduate</p>
+          {role ? <p className="eyebrow mb-5">{role}</p> : null}
           <h1 className="heading-display max-w-4xl text-4xl text-charcoal sm:text-6xl lg:text-7xl">
             Building software from
             <span className="block text-brown-dark">data models to web apps.</span>
           </h1>
           <p className="mt-7 max-w-xl text-base leading-7 text-charcoal/75 sm:text-lg sm:leading-8">
-            Strong Java and DBMS fundamentals, comfortable across the stack from normalized
-            relational schema design to full application delivery.
+            {introduction ||
+              'Connect Supabase environment variables and add a profile record to display your personal introduction here.'}
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link className="button button-primary" to="/projects">

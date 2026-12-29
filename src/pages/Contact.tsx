@@ -1,14 +1,22 @@
+import { Mail } from 'lucide-react'
 import { Container } from '../components/common/Container'
 import { SocialLinks } from '../components/common/SocialLinks'
 import { MainLayout } from '../components/layout/MainLayout'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useProfile } from '../hooks/useProfile'
 import { ContactForm } from '../sections/contact/ContactForm'
 
 export function Contact() {
-  useDocumentTitle('Contact')
+  const { data: profile } = useProfile()
+  useDocumentTitle('Contact', profile?.name)
 
   return (
-    <MainLayout contained={false}>
+    <MainLayout
+      contained={false}
+      name={profile?.name}
+      role={profile?.role}
+      socialLinks={profile?.socialLinks}
+    >
       <Container>
         <section className="pb-14 pt-14 sm:pb-20 sm:pt-20 lg:pt-24">
           <p className="eyebrow mb-5">Contact</p>
@@ -27,11 +35,20 @@ export function Contact() {
           <aside>
             <p className="eyebrow mb-4">Elsewhere</p>
             <h2 className="heading-display text-3xl text-charcoal">Connect through my work.</h2>
-            <p className="mt-5 text-sm leading-6 text-taupe">
-              A direct email address has not been added yet. You can reach out through the public
-              profile links below while backend message delivery is prepared in the next phase.
-            </p>
-            <SocialLinks className="mt-6" />
+            {profile?.email ? (
+              <a
+                className="mt-5 inline-flex items-center gap-2 rounded-sm text-sm font-semibold text-brown-dark transition-colors hover:text-charcoal focus-visible:outline-3 focus-visible:outline-brown/55 focus-visible:outline-offset-2"
+                href={`mailto:${profile.email}`}
+              >
+                <Mail aria-hidden="true" size={16} />
+                {profile.email}
+              </a>
+            ) : (
+              <p className="mt-5 text-sm leading-6 text-taupe">
+                Send a message using the form or connect via the public profile links below.
+              </p>
+            )}
+            <SocialLinks className="mt-6" links={profile?.socialLinks} />
           </aside>
 
           <div>

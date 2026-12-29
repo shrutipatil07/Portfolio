@@ -1,8 +1,12 @@
 import { ArrowDown } from 'lucide-react'
 import { m } from 'motion/react'
-import { aboutProfile } from '../../data/profile'
 
-export function AboutIntro() {
+type AboutIntroProps = {
+  role?: string
+  introduction?: string
+}
+
+export function AboutIntro({ role, introduction }: AboutIntroProps) {
   return (
     <section className="pb-14 pt-14 sm:pb-20 sm:pt-20 lg:pt-24">
       <m.div
@@ -13,10 +17,13 @@ export function AboutIntro() {
         <p className="eyebrow mb-5">About me</p>
         <div className="max-w-4xl">
           <h1 className="heading-display max-w-4xl text-4xl text-charcoal sm:text-6xl">
-            Computer Engineering student building a strong software foundation.
+            {role
+              ? `${role} building a strong software foundation.`
+              : 'Building a strong software foundation.'}
           </h1>
           <p className="mt-7 max-w-2xl text-base leading-7 text-charcoal/75 sm:text-lg sm:leading-8">
-            {aboutProfile.introduction}
+            {introduction ||
+              'Profile details will appear here once connected to Supabase.'}
           </p>
         </div>
         <a

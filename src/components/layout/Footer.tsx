@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { aboutProfile } from '../../data/profile'
+import type { SocialLink } from '../../types/profile'
 import { Container } from '../common/Container'
 import { SocialLinks } from '../common/SocialLinks'
 
@@ -16,9 +16,11 @@ const footerLinks = [
 
 type FooterProps = {
   name?: string
+  role?: string
+  socialLinks?: readonly SocialLink[]
 }
 
-export function Footer({ name = aboutProfile.name }: FooterProps) {
+export function Footer({ name = 'Portfolio', role, socialLinks = [] }: FooterProps) {
   const year = new Date().getFullYear()
 
   return (
@@ -27,7 +29,7 @@ export function Footer({ name = aboutProfile.name }: FooterProps) {
         <div>
           <p className="font-display text-xl tracking-[-0.025em] text-charcoal">{name}</p>
           <p className="mt-1.5 max-w-sm text-sm text-taupe">
-            {aboutProfile.role}. Built with quiet intention.
+            {role ? `${role}. Built with quiet intention.` : 'Built with quiet intention.'}
           </p>
           <nav aria-label="Footer navigation" className="mt-5 flex flex-wrap gap-x-4 gap-y-2">
             {footerLinks.map((link) => (
@@ -43,7 +45,7 @@ export function Footer({ name = aboutProfile.name }: FooterProps) {
         </div>
 
         <div className="flex flex-col gap-4 md:items-end">
-          <SocialLinks variant="inline" />
+          <SocialLinks links={socialLinks} variant="inline" />
           <p className="text-xs text-taupe">
             © {year} {name}. All rights reserved.
           </p>

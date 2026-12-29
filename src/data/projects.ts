@@ -1,15 +1,16 @@
 import type { Project } from '../types/project'
 
-// Project images currently use temporary Unsplash photography until real project screenshots are provided.
+// Reference snapshot aligned with supabase/seed.sql (live pages fetch from Supabase).
 export const projects: readonly Project[] = [
   {
     id: 'blood-bank-management-system',
     title: 'Blood Bank Management System',
-    category: 'Database system · 2023',
+    category: 'Database System · 2023',
     description:
-      'A donor-recipient credit system built around a normalized 10-table relational schema, SQL joins and aggregations, and rule-based transactional workflows.',
-    image: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=1400&q=85',
-    imageAlt: 'Structured planning notes and documents representing database schema modelling',
+      'Designed a normalized 10-table relational schema modelling a donor-recipient credit system with foreign-key constraints for referential integrity. Developed SQL joins and aggregations to calculate credits and support rule-based blood requests and withdrawal tracking, verified with 15 seeded records.',
+    image:
+      'https://cmrpyhgffcypqsweeznn.supabase.co/storage/v1/object/public/project-images/bbm.jpeg',
+    imageAlt: 'Blood Bank Management System relational database project',
     technologies: ['SQL', 'DBMS', 'Relational Data Modelling'],
     githubUrl: 'https://github.com/shrutipatil07/Blood-Bank-Management-System',
     featured: true,
@@ -17,23 +18,27 @@ export const projects: readonly Project[] = [
   {
     id: 'resume-builder-in-java',
     title: 'Resume Builder Web Application',
-    category: 'Web application · 2024',
+    category: 'Web Application · 2024',
     description:
-      'A modular React and Java application using OOP, MVC architecture, JDBC/MySQL persistence, reusable validation components, and dynamic PDF rendering across three resume formats.',
-    image: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1200&q=85',
-    imageAlt: 'Open notebook and pen on a wooden desk representing document layout design',
+      'Architected a React and Java application using OOP and MVC principles to separate validation, rendering, and persistence. Implemented JDBC/MySQL-backed persistence for profile management and version tracking with foreign-key relationships, plus reusable validation components and dynamic PDF generation across 3 resume formats.',
+    image:
+      'https://cmrpyhgffcypqsweeznn.supabase.co/storage/v1/object/public/project-images/resumeBuilder.png',
+    imageAlt: 'Resume Builder Web Application built with React and Java',
     technologies: ['Java', 'React', 'JDBC', 'MySQL', 'OOPs'],
     githubUrl: 'https://github.com/shrutipatil07/ResumeBuilderInJava',
+    featured: true,
   },
   {
     id: 'driver-drowsiness-detection-system',
-    title: 'Driver Drowsiness Detection System',
-    category: 'Computer vision web application · 2025',
+    title: 'Driver Drowsiness Detection Web Application',
+    category: 'Computer Vision Web Application · 2025',
     description:
-      'A real-time computer vision system built with Flask that processes live webcam input at 10 Hz, computes EAR/MAR metrics, and applies adaptive per-user calibration.',
-    image: 'https://images.unsplash.com/photo-1526243741027-444d633d7365?auto=format&fit=crop&w=1200&q=85',
-    imageAlt: 'Minimal desk workspace with a laptop representing web application development',
-    technologies: ['Python', 'Flask', 'Computer Vision', 'ML Fundamentals'],
+      'Developed a real-time Flask web application processing live webcam input at 10 Hz and computing EAR/MAR metrics from facial landmarks to detect fatigue. Implemented adaptive per-user calibration (500-frame baseline) and persistent multi-profile state management.',
+    image:
+      'https://cmrpyhgffcypqsweeznn.supabase.co/storage/v1/object/public/project-images/DriverDrowsinessDetection.jpg',
+    imageAlt: 'Driver Drowsiness Detection real-time Flask web application',
+    technologies: ['Python', 'Flask', 'Computer Vision', 'ML Basics'],
     githubUrl: 'https://github.com/shrutipatil07/Driver-Drowsiness-Detection-System',
+    featured: true,
   },
 ]

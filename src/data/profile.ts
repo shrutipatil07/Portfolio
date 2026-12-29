@@ -7,8 +7,10 @@ export const aboutProfile: Profile = {
     'Computer Engineering undergraduate with strong Java and DBMS fundamentals, seeking Software Engineer roles. Comfortable across the stack, from relational schema design to full application delivery.',
   story:
     'My project work connects database design, object-oriented application development, and practical software delivery — from normalized relational schemas to web applications backed by persistent data.',
-  profileImage: '/images/profile/shruti-patil.jpg',
-  resumeUrl: '/resume.pdf',
+  profileImage:
+    'https://cmrpyhgffcypqsweeznn.supabase.co/storage/v1/object/public/profile-images/shruti-patil%281%29.jpg',
+  resumeUrl:
+    'https://cmrpyhgffcypqsweeznn.supabase.co/storage/v1/object/public/resume/Shruti_Patil_Resume_RegularFormat%20%282%29.pdf',
   interests: [
     'Software engineering',
     'Relational database design',
@@ -32,11 +34,9 @@ export const aboutProfile: Profile = {
       platform: 'github',
     },
     {
-      // Placeholder URL until your exact LinkedIn profile URL is provided.
       label: 'LinkedIn',
-      href: 'https://linkedin.com',
+      href: 'https://linkedin.com/in/shruti-patil2207',
       platform: 'linkedin',
-      placeholder: true,
     },
   ],
 }

@@ -26,6 +26,7 @@ function mockFetch(impl) {
 
 const server = await createServer({
   configFile: false,
+  envDir: false,
   logLevel: 'error',
   server: { middlewareMode: true },
   appType: 'custom',
